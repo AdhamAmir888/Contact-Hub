@@ -9,8 +9,99 @@ var favoriteinput = document.getElementById("favoriteCheck");
 var emergencyinput = document.getElementById("emergencyCheck");
 var contactlist = [];
 var currentIndex = -1;
-if (localStorage.getItem("contacts") != null) {
-  contactlist = JSON.parse(localStorage.getItem("contacts"));
+
+function escapeHtml(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeImageSrc(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  return /^(blob:|data:image\/)/i.test(value) ? escapeHtml(value) : null;
+}
+
+function avatarMarkup(contact) {
+  var src = safeImageSrc(contact.image);
+  if (!src) {
+    return escapeHtml(contact.name.charAt(0));
+  }
+  return `<img src="${src}" alt="${escapeHtml(contact.name)}">`;
+}
+
+var MAX_FIELD_LENGTH = 200;
+var MAX_NOTES_LENGTH = 1000;
+var ALLOWED_GROUPS = ["Family", "Friends", "Work", "School", "Other"];
+
+function cleanText(value, maxLength) {
+  return String(value == null ? "" : value)
+    .trim()
+    .slice(0, maxLength);
+}
+
+function cleanGroup(value) {
+  return ALLOWED_GROUPS.indexOf(value) === -1 ? "" : value;
+}
+
+function buildContactFromForm(fallbackImage) {
+  return {
+    image: imageinput.files[0]
+      ? URL.createObjectURL(imageinput.files[0])
+      : fallbackImage,
+    name: cleanText(nameinput.value, MAX_FIELD_LENGTH),
+    email: cleanText(emailinput.value, MAX_FIELD_LENGTH),
+    phone: cleanText(phoneinput.value, MAX_FIELD_LENGTH),
+    address: cleanText(addressinput.value, MAX_FIELD_LENGTH),
+    group: cleanGroup(selectinput.value),
+    notes: cleanText(notesinput.value, MAX_NOTES_LENGTH),
+    isFavorite: favoriteinput.checked === true,
+    isEmergency: emergencyinput.checked === true,
+  };
+}
+
+function normalizeContact(raw) {
+  if (raw === null || typeof raw !== "object") {
+    return null;
+  }
+  return {
+    image: safeImageSrc(raw.image) ? raw.image : null,
+    name: cleanText(raw.name, MAX_FIELD_LENGTH),
+    email: cleanText(raw.email, MAX_FIELD_LENGTH),
+    phone: cleanText(raw.phone, MAX_FIELD_LENGTH),
+    address: cleanText(raw.address, MAX_FIELD_LENGTH),
+    group: cleanGroup(raw.group),
+    notes: cleanText(raw.notes, MAX_NOTES_LENGTH),
+    isFavorite: raw.isFavorite === true,
+    isEmergency: raw.isEmergency === true,
+  };
+}
+
+function loadContacts() {
+  var stored = localStorage.getItem("contacts");
+  if (stored == null) {
+    return [];
+  }
+  var parsed;
+  try {
+    parsed = JSON.parse(stored);
+  } catch (error) {
+    return [];
+  }
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.map(normalizeContact).filter(function (contact) {
+    return contact !== null;
+  });
+}
+
+contactlist = loadContacts();
+if (contactlist.length > 0) {
   display();
 }
 
@@ -48,19 +139,7 @@ function addContact() {
     return;
   }
 
-  var contact = {
-    image: imageinput.files[0]
-      ? URL.createObjectURL(imageinput.files[0])
-      : null,
-    name: nameinput.value,
-    email: emailinput.value,
-    phone: phoneinput.value,
-    address: addressinput.value,
-    group: selectinput.value,
-    notes: notesinput.value,
-    isFavorite: favoriteinput.checked,
-    isEmergency: emergencyinput.checked,
-  };
+  var contact = buildContactFromForm(null);
 
   contactlist.push(contact);
   localStorage.setItem("contacts", JSON.stringify(contactlist));
@@ -147,6 +226,80 @@ function validationEmail() {
   }
 }
 
+function contactCardMarkup(contact, index) {
+  return `<div class="contact-card">
+        <div class="contact-card-top">
+          <div class="contact-avatar"> ${avatarMarkup(contact)}
+            </div>
+          <div class="contact-main-info">
+            <h3 class="contact-name">${escapeHtml(contact.name)}</h3>
+            <div class="contact-line">
+              <span class="icon-pill icon-pill-blue">
+                <i class="fa-solid fa-phone"></i>
+              </span>
+              <span class="contact-text">${escapeHtml(contact.phone)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="contact-line">
+          <span class="icon-pill icon-pill-purple">
+            <i class="fa-solid fa-envelope"></i>
+          </span>
+          <span class="contact-text">${escapeHtml(contact.email)}</span>
+        </div>
+
+        <div class="contact-line">
+          <span class="icon-pill icon-pill-green">
+            <i class="fa-solid fa-location-dot"></i>
+          </span>
+          <span class="contact-text">${escapeHtml(contact.address)}</span>
+        </div>
+
+        <div class="contact-card-footer">
+          <div class="footer-left">
+            <button
+              class="footer-icon-btn footer-icon-active-green green-wara"
+            >
+              <i class="fa-solid fa-phone"></i>
+            </button>
+            <button class="footer-icon-btn footer-icon-active-purple">
+              <i class="fa-solid fa-envelope"></i>
+            </button>
+          </div>
+          <div class="footer-right">
+            <button class="footer-icon-btn footer-icon-starr" onclick="toggleFavorite(${index})">
+              <i class="fa-solid fa-star"></i>
+            </button>
+            <button class="footer-icon-btn footer-icon-redd" onclick="toggleEmergency(${index})">
+                <i class="fa-regular fa-heart"></i>
+                </button>
+                <button class="footer-icon-btn footer-icon-blue" onclick="preupdate(${index})">
+                <i class="fa-solid fa-pen"></i>
+                </button>
+                <button class="footer-icon-btn footer-icon-danger" onclick="deleteContact(${index})">
+                <i class="fa-solid fa-trash"></i>
+                </button>
+          </div>
+        </div>
+      </div>`;
+}
+
+function miniContactRowMarkup(contact, rowId, callBtnClass) {
+  return `
+<div id="${rowId}" class="mini-contact-row ">
+            <div class="mini-avatar mini-avatar-pink"> ${avatarMarkup(contact)}</div>
+                      <div class="mini-contact-info">
+                        <p class="mini-contact-name">${escapeHtml(contact.name)}</p>
+                        <p class="mini-contact-phone">${escapeHtml(contact.phone)}</p>
+                      </div>
+                      <button class="mini-call-btn ${callBtnClass}">
+                        <i class="fa-solid fa-phone"></i>
+                      </button>
+                    </div>
+          `;
+}
+
 function display() {
   var cartoonaonce = "";
   var cartoona = "";
@@ -201,62 +354,7 @@ function display() {
     document.getElementById("greyypart").classList.add("d-none");
     document.getElementById("cardsss").classList.remove("d-none");
     for (var i = 0; i < contactlist.length; i++) {
-      cartoona += `<div class="contact-card">
-        <div class="contact-card-top">
-          <div class="contact-avatar"> ${contactlist[i].image ? `<img src="${contactlist[i].image}" alt="${contactlist[i].name}">` : contactlist[i].name.charAt(0)}
-</div>
-          <div class="contact-main-info">
-            <h3 class="contact-name">${contactlist[i].name}</h3>
-            <div class="contact-line">
-              <span class="icon-pill icon-pill-blue">
-                <i class="fa-solid fa-phone"></i>
-              </span>
-              <span class="contact-text">${contactlist[i].phone}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="contact-line">
-          <span class="icon-pill icon-pill-purple">
-            <i class="fa-solid fa-envelope"></i>
-          </span>
-          <span class="contact-text">${contactlist[i].email}</span>
-        </div>
-
-        <div class="contact-line">
-          <span class="icon-pill icon-pill-green">
-            <i class="fa-solid fa-location-dot"></i>
-          </span>
-          <span class="contact-text">${contactlist[i].address}</span>
-        </div>
-
-        <div class="contact-card-footer">
-          <div class="footer-left">
-            <button
-              class="footer-icon-btn footer-icon-active-green green-wara"
-            >
-              <i class="fa-solid fa-phone"></i>
-            </button>
-            <button class="footer-icon-btn footer-icon-active-purple">
-              <i class="fa-solid fa-envelope"></i>
-            </button>
-          </div>
-          <div class="footer-right">
-            <button class="footer-icon-btn footer-icon-starr" onclick="toggleFavorite(${i})">
-              <i class="fa-solid fa-star"></i>
-            </button>
-            <button class="footer-icon-btn footer-icon-redd"onclick="toggleEmergency(${i})">
-                <i class="fa-regular fa-heart"></i>
-                </button>
-                <button class="footer-icon-btn footer-icon-blue" onclick="preupdate(${i})">
-                <i class="fa-solid fa-pen"></i>
-                </button>
-                <button class="footer-icon-btn footer-icon-danger" onclick="deleteContact(${i})">
-                <i class="fa-solid fa-trash"></i>
-                </button>
-          </div>
-        </div>
-      </div>`;
+      cartoona += contactCardMarkup(contactlist[i], i);
     }
     document.getElementById("cardsss").innerHTML = cartoona;
   }
@@ -268,18 +366,11 @@ function display() {
     document.getElementById("mini-row-fav").classList.remove("d-none");
     for (var i = 0; i < contactlist.length; i++) {
       if (contactlist[i].isFavorite) {
-        cartoonafav += `
-<div id="mini-row-fav" class="mini-contact-row ">
-            <div class="mini-avatar mini-avatar-pink"> ${contactlist[i].image ? `<img src="${contactlist[i].image}" alt="${contactlist[i].name}">` : contactlist[i].name.charAt(0)}</div>
-                      <div class="mini-contact-info">
-                        <p class="mini-contact-name">${contactlist[i].name}</p>
-                        <p class="mini-contact-phone">${contactlist[i].phone}</p>
-                      </div>
-                      <button class="mini-call-btn mini-call-green">
-                        <i class="fa-solid fa-phone"></i>
-                      </button>
-                    </div>
-          `;
+        cartoonafav += miniContactRowMarkup(
+          contactlist[i],
+          "mini-row-fav",
+          "mini-call-green",
+        );
       }
     }
     document.getElementById("fav-list-container").innerHTML = cartoonafav;
@@ -292,18 +383,11 @@ function display() {
     document.getElementById("mini-row-emerg").classList.remove("d-none");
     for (var i = 0; i < contactlist.length; i++) {
       if (contactlist[i].isEmergency) {
-        cartoonemerg += `
-<div id="mini-row-emerg" class="mini-contact-row ">
-            <div class="mini-avatar mini-avatar-pink"> ${contactlist[i].image ? `<img src="${contactlist[i].image}" alt="${contactlist[i].name}">` : contactlist[i].name.charAt(0)}</div>
-                      <div class="mini-contact-info">
-                        <p class="mini-contact-name">${contactlist[i].name}</p>
-                        <p class="mini-contact-phone">${contactlist[i].phone}</p>
-                      </div>
-                      <button class="mini-call-btn mini-call-red">
-                        <i class="fa-solid fa-phone"></i>
-                      </button>
-                    </div>
-          `;
+        cartoonemerg += miniContactRowMarkup(
+          contactlist[i],
+          "mini-row-emerg",
+          "mini-call-red",
+        );
       }
     }
     document.getElementById("emergency-list-container").innerHTML =
@@ -351,20 +435,7 @@ function preupdate(index) {
   editModal.show();
 }
 function updateContact() {
-  var contact = {
-    image: imageinput.files[0]
-      ? URL.createObjectURL(imageinput.files[0])
-      : contactlist[currentIndex].image,
-
-    name: nameinput.value,
-    email: emailinput.value,
-    phone: phoneinput.value,
-    address: addressinput.value,
-    group: selectinput.value,
-    notes: notesinput.value,
-    isFavorite: favoriteinput.checked,
-    isEmergency: emergencyinput.checked,
-  };
+  var contact = buildContactFromForm(contactlist[currentIndex].image);
 
   contactlist[currentIndex] = contact;
 
@@ -389,62 +460,7 @@ function searchContacts(searchTerm) {
       contactlist[i].phone.includes(searchTerm) ||
       contactlist[i].email.toLowerCase().includes(searchTerm.toLowerCase())
     ) {
-      cartoona += `<div class="contact-card">
-        <div class="contact-card-top">
-          <div class="contact-avatar"> ${contactlist[i].image ? `<img src="${contactlist[i].image}" alt="${contactlist[i].name}">` : contactlist[i].name.charAt(0)}
-            </div>
-          <div class="contact-main-info">
-            <h3 class="contact-name">${contactlist[i].name}</h3>
-            <div class="contact-line">
-              <span class="icon-pill icon-pill-blue">
-                <i class="fa-solid fa-phone"></i>
-              </span>
-              <span class="contact-text">${contactlist[i].phone}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="contact-line">
-          <span class="icon-pill icon-pill-purple">
-            <i class="fa-solid fa-envelope"></i>
-          </span>
-          <span class="contact-text">${contactlist[i].email}</span>
-        </div>
-
-        <div class="contact-line">
-          <span class="icon-pill icon-pill-green">
-            <i class="fa-solid fa-location-dot"></i>
-          </span>
-          <span class="contact-text">${contactlist[i].address}</span>
-        </div>
-
-        <div class="contact-card-footer">
-          <div class="footer-left">
-            <button
-              class="footer-icon-btn footer-icon-active-green green-wara"
-            >
-              <i class="fa-solid fa-phone"></i>
-            </button>
-            <button class="footer-icon-btn footer-icon-active-purple">
-              <i class="fa-solid fa-envelope"></i>
-            </button>
-          </div>
-          <div class="footer-right">
-            <button class="footer-icon-btn footer-icon-starr" onclick="toggleFavorite(${i})">
-              <i class="fa-solid fa-star"></i>
-            </button>
-            <button class="footer-icon-btn footer-icon-redd" onclick="toggleEmergency(${i})">
-                <i class="fa-regular fa-heart"></i>
-                </button>
-                <button class="footer-icon-btn footer-icon-blue" onclick="preupdate(${i})">
-                <i class="fa-solid fa-pen"></i>
-                </button>
-                <button class="footer-icon-btn footer-icon-danger" onclick="deleteContact(${i})">
-                <i class="fa-solid fa-trash"></i>
-                </button>
-          </div>
-        </div>
-      </div>`;
+      cartoona += contactCardMarkup(contactlist[i], i);
     }
   }
   document.getElementById("cardsss").innerHTML = cartoona;
